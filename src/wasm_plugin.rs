@@ -1,6 +1,7 @@
 use super::configuration::Configuration;
 use super::configuration::resolve_config;
 
+use bumpalo::Bump;
 use dprint_core::configuration::ConfigKeyMap;
 use dprint_core::configuration::GlobalConfiguration;
 use dprint_core::generate_plugin_code;
@@ -14,6 +15,7 @@ use dprint_core::plugins::PluginResolveConfigurationResult;
 use dprint_core::plugins::SyncFormatRequest;
 use dprint_core::plugins::SyncHostFormatRequest;
 use dprint_core::plugins::SyncPluginHandler;
+use dprint_core::plugins::decode_file_bytes_in;
 
 struct BunPluginHandler;
 
@@ -51,7 +53,8 @@ impl SyncPluginHandler<Configuration> for BunPluginHandler {
         version
       ),
       update_url: Some("https://plugins.dprint.dev/dprint/dprint-plugin-bun/latest.json".to_string()),
-      supports_range_formatting: Some(true),
+      supports_range_formatting: true,
+      skip_stable_format: false,
     }
   }
 
@@ -67,9 +70,11 @@ impl SyncPluginHandler<Configuration> for BunPluginHandler {
   ) -> FormatResult {
     // borrows the bytes, since moving them out of the request keeps the cancellation token in the
     // Wasm module, which then imports host_has_cancelled
-    let text = std::str::from_utf8(&request.file_bytes)?;
-    let maybe_text = super::format_range(request.file_path, &text, request.range, request.config)?;
-    Ok(maybe_text.map(|t| t.into_bytes()))
+    let bump = Bump::new();
+    let (text, encoding) = decode_file_bytes_in(&request.file_bytes, &bump)?;
+    let range = request.range.map(|range| encoding.text_range(&text, range));
+    let maybe_text = super::format_range(request.file_path, text, range, request.config)?;
+    Ok(maybe_text.map(|t| encoding.encode(t)))
   }
 }
 
