@@ -32,9 +32,10 @@ panic = "abort"
 wasm = ["dprint-core/wasm"]
 
 [dependencies]
+bumpalo = "3.17"
 bun_format = { path = "vendor/bun/src/format" }
 bun_lint_driver = { path = "vendor/bun/src/lint/driver" }
-dprint-core = { version = "0.80.3", default-features = false }
+dprint-core = { version = "0.80.3", default-features = false, features = ["bumpalo"] }
 memchr = "2.8"
 regress = { version = "0.12", features = ["utf16"] }
 serde = { version = "1.0.210", features = ["derive"] }

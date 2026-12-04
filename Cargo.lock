@@ -40,6 +40,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bumpalo"
+version = "3.20.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
+dependencies = [
+ "allocator-api2",
+]
+
+[[package]]
 name = "bun_alloc"
 version = "0.0.0"
 dependencies = [
@@ -817,6 +826,7 @@ version = "0.80.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "30ee6e7b0d6ef1b7b89f6e0f7a1f9fedfbff23ab0f66905f2e8bc7ffc8e873ea"
 dependencies = [
+ "bumpalo",
  "indexmap",
  "serde",
  "serde_json",
@@ -839,6 +849,7 @@ dependencies = [
 name = "dprint-plugin-bun"
 version = "0.1.1"
 dependencies = [
+ "bumpalo",
  "bun_format",
  "bun_lint_driver",
  "dprint-core",
