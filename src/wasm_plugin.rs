@@ -65,7 +65,9 @@ impl SyncPluginHandler<Configuration> for BunPluginHandler {
     request: SyncFormatRequest<Configuration>,
     _format_with_host: impl FnMut(SyncHostFormatRequest) -> FormatResult,
   ) -> FormatResult {
-    let text = String::from_utf8_lossy(&request.file_bytes);
+    // borrows the bytes, since moving them out of the request keeps the cancellation token in the
+    // Wasm module, which then imports host_has_cancelled
+    let text = std::str::from_utf8(&request.file_bytes)?;
     let maybe_text = super::format_range(request.file_path, &text, request.range, request.config)?;
     Ok(maybe_text.map(|t| t.into_bytes()))
   }
