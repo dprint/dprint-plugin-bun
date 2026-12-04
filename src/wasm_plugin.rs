@@ -7,7 +7,6 @@ use dprint_core::configuration::GlobalConfiguration;
 use dprint_core::generate_plugin_code;
 use dprint_core::plugins::CheckConfigUpdatesMessage;
 use dprint_core::plugins::ConfigChange;
-use dprint_core::plugins::FileEncoding;
 use dprint_core::plugins::FileMatchingInfo;
 use dprint_core::plugins::FormatError;
 use dprint_core::plugins::FormatResult;
@@ -73,14 +72,7 @@ impl SyncPluginHandler<Configuration> for BunPluginHandler {
     // Wasm module, which then imports host_has_cancelled
     let bump = Bump::new();
     let (text, encoding) = decode_file_bytes_in(&request.file_bytes, &bump)?;
-    // the range is in the file's bytes, so it's moved past a UTF-8 BOM and UTF-16 formats the whole file
-    let range = match encoding {
-      FileEncoding::Utf8 => request.range,
-      FileEncoding::Utf8Bom => request
-        .range
-        .map(|range| range.start.saturating_sub(3)..range.end.saturating_sub(3)),
-      FileEncoding::Utf16Le | FileEncoding::Utf16Be => None,
-    };
+    let range = request.range.map(|range| encoding.text_range(&text, range));
     let maybe_text = super::format_range(request.file_path, text, range, request.config)?;
     Ok(maybe_text.map(|t| encoding.encode(t)))
   }
