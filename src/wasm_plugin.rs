@@ -7,6 +7,7 @@ use dprint_core::configuration::GlobalConfiguration;
 use dprint_core::generate_plugin_code;
 use dprint_core::plugins::CheckConfigUpdatesMessage;
 use dprint_core::plugins::ConfigChange;
+use dprint_core::plugins::FileEncoding;
 use dprint_core::plugins::FileMatchingInfo;
 use dprint_core::plugins::FormatError;
 use dprint_core::plugins::FormatResult;
@@ -73,7 +74,15 @@ impl SyncPluginHandler<Configuration> for BunPluginHandler {
     let bump = Bump::new();
     let (text, encoding) = decode_file_bytes_in(&request.file_bytes, &bump)?;
     let range = request.range.map(|range| encoding.text_range(&text, range));
+    // formatting the whole file removes a UTF-8 byte order mark, but formatting a range
+    // only changes the range
+    let removes_utf8_bom = range.is_none() && encoding == FileEncoding::Utf8Bom;
     let maybe_text = super::format_range(request.file_path, text, range, request.config)?;
+    if removes_utf8_bom {
+      // the file changes even when the text is already formatted, since the mark is removed
+      let text = maybe_text.unwrap_or_else(|| text.to_string());
+      return Ok(Some(FileEncoding::Utf8.encode(text)));
+    }
     Ok(maybe_text.map(|t| encoding.encode(t)))
   }
 }
