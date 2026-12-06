@@ -280,6 +280,23 @@ fn should_format_a_range_after_characters_of_more_than_one_byte() {
 }
 
 #[test]
+fn should_clamp_a_range_that_is_not_at_char_boundaries() {
+  let config = Configuration::default();
+  let text = "const   a = 1;\nconst   b = \"é𝒳\";\n";
+  let start = text.find("const   b").unwrap();
+  // the range ends in the middle of `𝒳` here, and past the end of the text below
+  let in_char = text.find('𝒳').unwrap() + 1;
+  for range in [start..in_char, start..text.len() + 10] {
+    let result = format_range(&PathBuf::from("file.ts"), text, Some(range.clone()), &config).unwrap();
+    assert_eq!(
+      result.as_deref(),
+      Some("const   a = 1;\nconst b = \"é𝒳\";\n"),
+      "{range:?}"
+    );
+  }
+}
+
+#[test]
 fn should_omit_the_final_newline_for_oxfmt() {
   let config = resolve(serde_json::json!({ "flavor": "oxfmt", "insertFinalNewline": false })).config;
   let result = format_text(&PathBuf::from("file.ts"), "const   a = 1\n", &config).unwrap();
