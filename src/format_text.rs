@@ -37,14 +37,12 @@ pub fn format_range(
   }
 
   // Bun counts in UTF-16 code units, as Prettier does
-  let to_utf16_offset = |offset: usize| match input_text.get(..offset) {
-    Some(before) => Ok(before.encode_utf16().count() as u32),
-    None => Err("The range is not at the boundary of a character."),
-  };
-  let range = match range {
-    Some(range) => Some((to_utf16_offset(range.start)?, to_utf16_offset(range.end)?)),
-    None => None,
-  };
+  let range = range.map(|range| {
+    let range = clamp_to_char_boundaries(input_text, range);
+    let start = input_text[..range.start].encode_utf16().count();
+    let end = start + input_text[range].encode_utf16().count();
+    (start as u32, end as u32)
+  });
 
   let output = match format_for_plugin(file_path, input_text.as_bytes(), bun_config, range) {
     Ok(output) => String::from_utf8(output)?,
@@ -57,6 +55,19 @@ pub fn format_range(
   } else {
     Ok(Some(output))
   }
+}
+
+/// Clamps the range to the text and widens it to the nearest char boundaries.
+fn clamp_to_char_boundaries(text: &str, range: Range<usize>) -> Range<usize> {
+  let mut end = range.end.min(text.len());
+  let mut start = range.start.min(end);
+  while !text.is_char_boundary(start) {
+    start -= 1;
+  }
+  while !text.is_char_boundary(end) {
+    end += 1;
+  }
+  start..end
 }
 
 #[cfg(test)]
