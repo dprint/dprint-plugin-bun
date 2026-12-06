@@ -37,10 +37,12 @@ pub fn format_range(
   }
 
   // Bun counts in UTF-16 code units, as Prettier does
-  let to_utf16_offset = |offset: usize| input_text[..offset].encode_utf16().count() as u32;
-  let range = range
-    .map(|range| clamp_to_char_boundaries(input_text, range))
-    .map(|range| (to_utf16_offset(range.start), to_utf16_offset(range.end)));
+  let range = range.map(|range| {
+    let range = clamp_to_char_boundaries(input_text, range);
+    let start = input_text[..range.start].encode_utf16().count();
+    let end = start + input_text[range].encode_utf16().count();
+    (start as u32, end as u32)
+  });
 
   let output = match format_for_plugin(file_path, input_text.as_bytes(), bun_config, range) {
     Ok(output) => String::from_utf8(output)?,
