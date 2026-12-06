@@ -98,7 +98,7 @@ As in `bun format`, the three plugins of Prettier that sort imports are built in
 
 ### The flavor of oxfmt
 
-With `"flavor": "oxfmt"` the plugin prints what [oxfmt](https://oxc.rs/docs/guide/usage/formatter) prints where that is not what Prettier prints, and has the options of oxfmt: lines are 100 wide by default, `package.json` files are sorted (`sortPackageJson`), and `sortImports`, `jsdoc` and `insertFinalNewline` are available.
+With `"flavor": "oxfmt"` the plugin prints what [oxfmt](https://oxc.rs/docs/guide/usage/formatter) prints where that is not what Prettier prints, and has the options of oxfmt: lines are 100 wide by default, `package.json` files are sorted (`sortPackageJson`), and `sortImports`, `jsdoc` and `insertFinalNewline` are available. The old names `experimentalSortImports` and `experimentalSortPackageJson` work as well.
 
 ```jsonc
 {
@@ -115,7 +115,7 @@ With `"flavor": "oxfmt"` the plugin prints what [oxfmt](https://oxc.rs/docs/guid
 These need the file system or JavaScript packages, which a Wasm plugin has neither of:
 
 - `overrides`. Use more than one configuration of dprint instead.
-- `sortTailwindcss`, which asks the `tailwindcss` package of the project for the order of the classes.
+- `sortTailwindcss`, which asks the `tailwindcss` package of the project for the order of the classes. It is only accepted as `false`, so that an `.oxfmtrc.json` that turns it off can be copied as it is.
 - Plugins of Prettier other than the three above, and so the languages that only a plugin reads (ex. Astro).
 
 ## JS Formatting API
