@@ -116,7 +116,7 @@ These need the file system or JavaScript packages, which a Wasm plugin has neith
 
 - `overrides`. Use more than one configuration of dprint instead.
 - `sortTailwindcss`, which asks the `tailwindcss` package of the project for the order of the classes.
-- Plugins of Prettier other than the three above, and so the languages that only a plugin reads (ex. Svelte and Astro).
+- Plugins of Prettier other than the three above, and so the languages that only a plugin reads (ex. Astro).
 
 ## JS Formatting API
 
