@@ -122,9 +122,13 @@
       "description": "The options that only the flavor \"oxfmt\" has.",
       "properties": [
         "sortImports",
+        "experimentalSortImports",
         "sortPackageJson",
+        "experimentalSortPackageJson",
         "jsdoc",
-        "insertFinalNewline"
+        "insertFinalNewline",
+        "sortTailwindcss",
+        "experimentalTailwindcss"
       ]
     },
     {
@@ -956,6 +960,19 @@
         }
       ]
     },
+    "experimentalSortImports": {
+      "description": "The old name of `sortImports`. Only with the flavor \"oxfmt\".",
+      "deprecated": true,
+      "deprecationMessage": "Renamed to `sortImports`.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
     "sortPackageJson": {
       "description": "Whether to sort the keys of `package.json` files. Only with the flavor \"oxfmt\".",
       "default": true,
@@ -972,6 +989,19 @@
               "default": false
             }
           }
+        }
+      ]
+    },
+    "experimentalSortPackageJson": {
+      "description": "The old name of `sortPackageJson`. Only with the flavor \"oxfmt\".",
+      "deprecated": true,
+      "deprecationMessage": "Renamed to `sortPackageJson`.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object"
         }
       ]
     },
@@ -1072,6 +1102,19 @@
       "description": "Whether to end a file with a line break. Only with the flavor \"oxfmt\".",
       "type": "boolean",
       "default": true
+    },
+    "sortTailwindcss": {
+      "description": "Not supported, because the order of the classes comes from the `tailwindcss` package of the project, which the plugin cannot load. Only `false` is accepted, so that an `.oxfmtrc.json` that sets it to `false` can be copied as it is.",
+      "type": "boolean",
+      "const": false,
+      "default": false
+    },
+    "experimentalTailwindcss": {
+      "description": "The old name of `sortTailwindcss`, and like it only `false` is accepted.",
+      "deprecated": true,
+      "deprecationMessage": "Renamed to `sortTailwindcss`.",
+      "type": "boolean",
+      "const": false
     },
     "packageSortOrder": {
       "description": "The keys to put first in `package.json` files. Only with `prettier-plugin-packagejson` in `plugins`.",
