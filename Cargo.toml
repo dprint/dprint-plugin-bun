@@ -35,14 +35,14 @@ wasm = ["dprint-core/wasm"]
 bumpalo = "3.17"
 bun_format = { path = "vendor/bun/src/format" }
 bun_lint_driver = { path = "vendor/bun/src/lint/driver" }
-dprint-core = { version = "0.80.7", default-features = false, features = ["bumpalo"] }
+dprint-core = { version = "0.80.8", default-features = false, features = ["bumpalo"] }
 memchr = "2.8"
 regress = { version = "0.12", features = ["utf16"] }
 serde = { version = "1.0.210", features = ["derive"] }
 serde_json = "1.0"
 
 [dev-dependencies]
-dprint-development = "0.12.1"
+dprint-development = "0.12.2"
 pretty_assertions = "1.4.0"
 
 # Bun's repository is a workspace of its own
