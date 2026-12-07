@@ -1,10 +1,13 @@
 /**
- * This script checks for any Bun updates and then automatically
- * publishes a new version of the plugin if so.
+ * Checks for a new Bun release and, when there is one, bumps the
+ * dependency and runs the checks. It doesn't commit or publish anything: the
+ * daily maintenance automation runs it locally, then does any fixing, review,
+ * PR and release itself.
+ *
+ * Exits with code 1 when the checks fail after a bump.
  */
 import { $, CargoToml, semver } from "automation";
 import { Octokit } from "octokit";
-import { aiFixBunUpdate } from "./ai_fix.ts";
 
 const rootDirPath = $.path(import.meta.dirname!).parentOrThrow();
 const cargoToml = new CargoToml(rootDirPath.join("Cargo.toml"));
@@ -32,66 +35,23 @@ cargoToml.replaceAll(
   `version = "${toVersion}"\nrev = "${latestTag.rev}"`,
 );
 
-// Verify the update. A clean patch bump publishes exactly as before. A minor
-// bump always gets an AI review (Bun may have added options without breaking
-// the build), and a bump that fails the setup or the checks gets an AI fix
-// attempt.
+// a failing check is left for the maintenance automation to fix, and it also
+// reviews every minor bump for new or changed options, so this only reports.
 $.logStep("Running setup and checks (test + clippy + wasm build + npm test)...");
 const checks = await runChecks();
-
-if (!isPatchBump || !checks.passed) {
-  if (checks.passed) {
-    $.logStep("Minor Bun update — running AI review for new/changed options...");
-  } else {
-    $.logStep("Update failed the setup or the checks — running AI fix...");
-  }
-  await aiFixBunUpdate({
-    isPatchBump,
-    fromVersion,
-    toVersion,
-    checksPassed: checks.passed,
-    // hand the failing output to the AI so it can go straight to fixing
-    // instead of re-running the checks just to rediscover the errors.
-    checkOutput: checks.output,
-  });
-
-  // the AI must leave the project in a passing state, otherwise fail the
-  // workflow (nothing gets published and the maintainer is notified).
-  $.logStep("Re-running setup and checks after AI changes...");
-  await assertChecks();
+const summary = `Updated Bun ${fromVersion} -> ${toVersion} (${isPatchBump ? "patch" : "minor"}).`;
+if (!checks.passed) {
+  $.log(checks.output);
+  $.logError("Error", `${summary} Checks failed.`);
+  Deno.exit(1);
 }
+$.log(`${summary} Checks passed.`);
 
-if (Deno.args.includes("--skip-publish")) {
-  Deno.exit(0);
-}
-
-$.logStep(`Committing bun version bump commit...`);
-await $`git add .`;
-const message = `${isPatchBump ? "fix" : "feat"}: update to Bun ${toVersion}`;
-await $`git commit -m ${message}`;
-
-$.logStep("Bumping version in Cargo.toml...");
-// reload from disk before bumping: the AI may have edited Cargo.toml, and the
-// in-memory copy loaded at startup is stale. Writing the stale copy here
-// would clobber those edits.
-const releaseCargoToml = new CargoToml(rootDirPath.join("Cargo.toml"));
-releaseCargoToml.bumpCargoTomlVersion(isPatchBump ? "patch" : "minor");
-
-// release
-const newVersion = releaseCargoToml.version();
-$.logStep(`Committing and publishing ${newVersion}...`);
-await $`git add .`;
-await $`git commit -m ${newVersion}`;
-await $`git push origin main`;
-await $`git tag ${newVersion}`;
-await $`git push origin ${newVersion}`;
-
-// the setup and the checks that must pass before publishing. clippy is
-// included because Codex runs it with warnings denied, so a clippy warning is
-// as breaking as a test failure, and the wasm release build and the test of
-// the npm package are included because that is what actually ships.
-// `inheritPiped` + `captureCombined` streams the output to the CI log live
-// while also capturing it so a failure can be handed to the AI.
+// the setup and the checks a release has to pass. clippy denies warnings like
+// CI does, and the wasm release build and the test of the npm package are
+// included because that is what actually ships.
+// `inheritPiped` + `captureCombined` streams the output live while also
+// capturing it for the summary at the end.
 async function runChecks(): Promise<{ passed: boolean; output: string }> {
   const results = [];
   for (const command of checkCommands()) {
@@ -115,14 +75,6 @@ function capture(command: ReturnType<typeof $>) {
     .stderr("inheritPiped")
     .captureCombined()
     .noThrow();
-}
-
-// same as `runChecks`, but throws on the first failure so the workflow
-// aborts before anything is committed, tagged, or published.
-async function assertChecks(): Promise<void> {
-  for (const command of checkCommands()) {
-    await command();
-  }
 }
 
 // a function (not a top-level const) so it is hoisted -- `runChecks` is called
