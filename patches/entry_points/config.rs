@@ -12,8 +12,7 @@ pub(super) fn resolved_for_plugin(json: &Json, is_oxfmt: bool) -> Result<Resolve
   // Tailwind and plugins that Bun does not implement need JavaScript, which is not run here.
   let plugins = Plugins::from_options(json);
   if let Some(plugins) = &plugins {
-    let others = (plugins.packages.iter())
-      .filter(|it| !is_built_in_plugin(it) || package_of(it) == TAILWIND_PLUGIN);
+    let others = (plugins.packages.iter()).filter(|it| !is_built_in_plugin(it) || package_of(it) == TAILWIND_PLUGIN);
     let names = others.map(|it| &it[..]).collect::<Vec<_>>().join(&b", "[..]);
     if plugins.has_unknown_plugins || !names.is_empty() {
       return Err([b"These plugins of Prettier cannot be loaded: ", &names[..], b"."].concat());
@@ -22,8 +21,8 @@ pub(super) fn resolved_for_plugin(json: &Json, is_oxfmt: bool) -> Result<Resolve
   if json.get(b"overrides").is_some() {
     return Err(b"`overrides` is not supported.".to_vec());
   }
-  let mut package_json = (!is_oxfmt && plugins.as_ref().is_some_and(|it| it.sorts_package_json))
-    .then(PackageJsonPlugin::default);
+  let mut package_json =
+    (!is_oxfmt && plugins.as_ref().is_some_and(|it| it.sorts_package_json)).then(PackageJsonPlugin::default);
   let mut sets_package_json_sorting = false;
   let mut resolved = Resolved::default();
   let mut sort = SortSettings::default();
@@ -60,14 +59,18 @@ pub(super) fn resolved_for_plugin(json: &Json, is_oxfmt: bool) -> Result<Resolve
           ..Default::default()
         });
       }
-      b"svelteSortOrder" | b"svelteAllowShorthand" | b"svelteIndentScriptAndStyle"
-      | b"svelte.sortOrder" | b"svelte.allowShorthand" | b"svelte.indentScriptAndStyle" => {
+      b"svelteSortOrder"
+      | b"svelteAllowShorthand"
+      | b"svelteIndentScriptAndStyle"
+      | b"svelte.sortOrder"
+      | b"svelte.allowShorthand"
+      | b"svelte.indentScriptAndStyle" => {
         if resolved.options.svelte.is_on {
           resolved.options.set(name, value).map_err(|_| invalid(name, value))?;
         }
       }
       // The Svelte switch was handled before its options, regardless of their order.
-      b"svelte" if is_oxfmt => {},
+      b"svelte" if is_oxfmt => {}
       name if name == b"jsdoc" || name.starts_with(b"jsdoc.") => {
         resolved.options.set(name, value).map_err(|_| invalid(name, value))?;
       }
