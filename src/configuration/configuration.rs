@@ -1,6 +1,7 @@
 use dprint_core::configuration::ParseConfigurationError;
 use dprint_core::generate_str_to_from;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde::Serialize;
 
 /// The options of `bun format`, which are the ones of a configuration file of
 /// Prettier, or of oxfmt with that flavor, with the same names and values. An
