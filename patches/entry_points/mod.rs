@@ -67,9 +67,13 @@ pub fn format_for_plugin(
   .map_err(|failure| match failure {
     Failure::Syntax(problem) => problem.print(path, bun_ast::Kind::Err, false),
     Failure::Unread(problem) => problem.print(path, bun_ast::Kind::Warn, false),
-    Failure::Bug => Problem::new(b"The formatter failed, so this file was not formatted. This is a bug in Bun")
-      .print(path, bun_ast::Kind::Err, false),
-    Failure::Changed(what) => Problem::new(&[b"Not formatted, because ", what.as_bytes()].concat())
-      .print(path, bun_ast::Kind::Err, false),
+    Failure::Bug => Problem::new(b"The formatter failed, so this file was not formatted. This is a bug in Bun").print(
+      path,
+      bun_ast::Kind::Err,
+      false,
+    ),
+    Failure::Changed(what) => {
+      Problem::new(&[b"Not formatted, because ", what.as_bytes()].concat()).print(path, bun_ast::Kind::Err, false)
+    }
   })
 }
