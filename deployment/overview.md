@@ -17,7 +17,7 @@ Code embedded in these files is also formatted (ex. CSS in a JavaScript template
 
 You do not need Bun installed because dprint runs Bun's formatter from the .wasm file in a sandboxed environment.
 
-## Install and Setup
+## Install and setup
 
 In your project's directory with a dprint.json file, run:
 
@@ -27,7 +27,7 @@ dprint add bun
 
 This will update your config file to have an entry for the plugin. Then optionally specify a `"bun"` property to add configuration:
 
-```json
+```jsonc
 {
   "bun": {
     // bun's config goes here
@@ -109,7 +109,7 @@ These need the file system or JavaScript packages, which a Wasm plugin has neith
 
 This plugin formats many kinds of files, so it may match the same files as another plugin in your config file. The order of the `"plugins"` array defines the precedence, so list a plugin before this one to have it format the files they both match:
 
-```json
+```jsonc
 {
   "plugins": [
     // formats .json files instead of the Bun plugin
