@@ -110,6 +110,7 @@ function updateWorkspaceManifest() {
   let text = manifestFile.readTextSync();
   text = replaceOnce(text, /^libc = .*$/m, `libc = { package = "bun_wasm_libc", path = "../../shims/libc" }`);
   text = replaceOnce(text, /^bun_sys = .*$/m, `bun_sys = { path = "../../shims/bun_sys" }`);
+  text = replaceOnce(text, /^bun_malloc = .*$/m, `bun_malloc = { path = "../../shims/bun_malloc" }`);
   // Bun denies warnings in its own crates, and code that is only unused on
   // Wasm is not something to fail on
   const lintsStart = text.indexOf("[workspace.lints.rust]");
@@ -166,12 +167,20 @@ function addPluginEntryPoints() {
 /** Runs the generators of Bun's build that write what the crates include. */
 async function generateSources(rev: string) {
   // where the build scripts of the crates look when nothing tells them otherwise
+  const buildDir = vendorDir.join("build/debug").toString();
   const codegenDir = vendorDir.join("build/debug/codegen").toString();
   const importGenerator = (name: string) => import(vendorDir.join("scripts/build", name).toFileUrl().toString());
+  const { Graph } = await importGenerator("graph.ts");
   const { generateBuildOptionsRs } = await importGenerator("buildOptionsRs.ts");
   const { generateJsonByteClass } = await importGenerator("jsonByteClass.ts");
   const { generateXmlByteClass } = await importGenerator("xmlByteClass.ts");
-  generateBuildOptionsRs({
+  const { loadFeatures } = await importGenerator("trim/features.ts");
+  const { rustTableFormat } = await importGenerator("trim/table-format.ts");
+  const { rustSource } = await import(
+    vendorDir.join("src/codegen/generate-removable-features.ts").toFileUrl().toString()
+  );
+  const graph = new Graph({ buildDir });
+  generateBuildOptionsRs(graph, {
     codegenDir,
     version: JSON.parse(vendorDir.join("package.json").readTextSync()).version,
     revision: rev,
@@ -184,8 +193,14 @@ async function generateSources(rev: string) {
     // the paths are only used by the runtime
     cwd: ".",
   });
-  generateJsonByteClass({ codegenDir });
-  generateXmlByteClass({ codegenDir });
+  generateJsonByteClass(graph, { codegenDir });
+  generateXmlByteClass(graph, { codegenDir });
+  const features = loadFeatures(vendorDir.toString());
+  graph.file(
+    `${codegenDir}/removable_features.rs`,
+    rustSource(features) + rustTableFormat().join("\n") + "\n",
+  );
+  graph.writeFiles();
   // the generated file would otherwise have the path of this machine in it
   const buildOptionsFile = $.path(codegenDir).join("build_options.rs");
   buildOptionsFile.writeTextSync(

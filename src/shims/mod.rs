@@ -4,7 +4,6 @@
 
 mod collate;
 mod highway;
-mod mimalloc;
 mod runtime;
 mod simdutf;
 mod string_width;

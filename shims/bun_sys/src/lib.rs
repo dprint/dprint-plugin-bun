@@ -158,6 +158,7 @@ pub mod file {
   use super::unsupported;
   use bun_core::ZStr;
 
+  #[repr(transparent)]
   pub struct File {
     pub handle: Fd,
   }
@@ -169,6 +170,15 @@ pub mod file {
 
     pub fn handle(&self) -> Fd {
       self.handle
+    }
+
+    pub fn fd(&self) -> Fd {
+      self.handle
+    }
+
+    pub fn borrow(fd: &Fd) -> &File {
+      // SAFETY: `File` is `#[repr(transparent)]` over `Fd`.
+      unsafe { &*(core::ptr::from_ref(fd).cast::<File>()) }
     }
 
     pub fn stdin() -> File {
@@ -199,6 +209,10 @@ pub mod file {
       Err(unsupported(Tag::read))
     }
 
+    pub fn pread_all(&self, _buf: &mut [u8], _offset: u64) -> Maybe<usize> {
+      Err(unsupported(Tag::read))
+    }
+
     pub fn read_to_end(&self) -> Maybe<Vec<u8>> {
       Err(unsupported(Tag::read))
     }
@@ -222,6 +236,66 @@ pub mod file {
 }
 pub use file::File;
 
+pub struct CloseOnDrop(Fd);
+
+impl CloseOnDrop {
+  pub fn new(fd: Fd) -> Self {
+    Self(fd)
+  }
+}
+
+impl core::ops::Deref for CloseOnDrop {
+  type Target = File;
+
+  fn deref(&self) -> &File {
+    File::borrow(&self.0)
+  }
+}
+
+pub struct RemoveOnDrop<N: core::ops::Deref<Target = ZStr>, D: AsFd, const TREE: bool> {
+  _dir: core::marker::PhantomData<D>,
+  name: N,
+}
+
+pub type UnlinkOnDrop<N, D = Fd> = RemoveOnDrop<N, D, false>;
+
+impl<N: core::ops::Deref<Target = ZStr>, D: AsFd, const TREE: bool> RemoveOnDrop<N, D, TREE> {
+  pub fn keep(self) -> N {
+    self.name
+  }
+
+  pub fn rename_to(self, _dir: impl AsFd, _name: &ZStr) -> Result<()> {
+    Err(unsupported(Tag::open))
+  }
+}
+
+impl<N: core::ops::Deref<Target = ZStr>, D: AsFd, const TREE: bool> core::ops::Deref for RemoveOnDrop<N, D, TREE> {
+  type Target = ZStr;
+
+  fn deref(&self) -> &ZStr {
+    &self.name
+  }
+}
+
+pub struct Tmpfile<N: core::ops::Deref<Target = ZStr>, D: AsFd = Fd> {
+  pub file: CloseOnDrop,
+  entry: UnlinkOnDrop<N, D>,
+}
+
+impl<N: core::ops::Deref<Target = ZStr>, D: AsFd> Tmpfile<N, D> {
+  pub fn create(_destination_dir: D, _tmpfilename: N) -> Result<Self> {
+    Err(unsupported(Tag::open))
+  }
+
+  pub fn open(_dir: D, _name: N, _flags: i32, _perm: Mode) -> Result<Self> {
+    Err(unsupported(Tag::open))
+  }
+
+  pub fn close(self) -> UnlinkOnDrop<N, D> {
+    self.entry
+  }
+}
+
 pub struct Dir {
   pub fd: Fd,
 }
@@ -242,22 +316,40 @@ pub mod dir_iterator {
   use super::EntryKind;
   use super::Fd;
   use super::Result;
+  use bun_core::ZStr;
 
-  pub struct Name(Vec<u8>);
+  pub struct Name<'a>(&'a ZStr);
 
-  impl Name {
-    pub fn slice_u8(&self) -> &[u8] {
-      &self.0
+  impl<'a> Name<'a> {
+    pub fn slice(&self) -> &'a [u8] {
+      self.0.as_bytes()
+    }
+
+    pub fn as_zstr(&self) -> &'a ZStr {
+      self.0
+    }
+
+    pub fn slice_u8(&self) -> &'a [u8] {
+      self.0.as_bytes()
     }
   }
 
-  pub struct IteratorResult {
-    pub name: Name,
-    pub kind: EntryKind,
+  pub struct IteratorResult<'a> {
+    pub name: Name<'a>,
+    kind: EntryKind,
+    pub ino: u64,
   }
 
-  impl IteratorResult {
-    pub fn link_is_directory(&self) -> Option<bool> {
+  impl IteratorResult<'_> {
+    pub fn kind(&self) -> EntryKind {
+      self.kind
+    }
+
+    pub fn set_kind(&mut self, kind: EntryKind) {
+      self.kind = kind;
+    }
+
+    pub fn kind_behind_link(&self) -> Option<super::ExistsAtType> {
       None
     }
   }
@@ -267,7 +359,7 @@ pub mod dir_iterator {
   impl WrappedIterator {
     pub fn set_name_filter(&mut self, _filter: Option<&[u16]>) {}
 
-    pub fn next(&mut self) -> Result<Option<IteratorResult>> {
+    pub fn next(&mut self) -> Result<Option<IteratorResult<'_>>> {
       Ok(None)
     }
   }
@@ -291,6 +383,14 @@ pub struct Stat {
   pub st_uid: u32,
   pub st_gid: u32,
   pub st_size: i64,
+  pub st_mtime: i64,
+  pub st_mtime_nsec: i64,
+  pub st_ctime: i64,
+  pub st_ctime_nsec: i64,
+}
+
+pub fn is_regular_file(mode: Mode) -> bool {
+  kind_from_mode(mode) == FileKind::File
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -393,6 +493,28 @@ pub fn ftruncate(_fd: Fd, _len: i64) -> Maybe<()> {
 
 pub fn readlink(_path: &ZStr, _buf: &mut [u8]) -> Maybe<usize> {
   Err(unsupported(Tag::read))
+}
+
+pub fn converted_spelling(path: &[u8], convert: fn(&[u8]) -> std::borrow::Cow<'_, [u8]>) -> std::borrow::Cow<'_, [u8]> {
+  convert(path)
+}
+
+pub fn typed_spelling<'a>(
+  _base: &[u8],
+  path: &'a [u8],
+  convert: fn(&[u8]) -> std::borrow::Cow<'_, [u8]>,
+) -> std::borrow::Cow<'a, [u8]> {
+  convert(path)
+}
+
+pub mod memory_limit {
+  pub fn of_machine_or_container() -> usize {
+    0
+  }
+
+  pub fn of_address_space() -> usize {
+    usize::MAX
+  }
 }
 
 pub fn self_process_memory_usage() -> Option<usize> {

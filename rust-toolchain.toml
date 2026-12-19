@@ -1,4 +1,4 @@
 # has to be the toolchain of Bun, whose crates use unstable features
 [toolchain]
-channel = "nightly-2026-09-15"
+channel = "nightly-2026-11-14"
 components = ["clippy", "rustfmt"]

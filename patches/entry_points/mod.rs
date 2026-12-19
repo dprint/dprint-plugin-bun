@@ -46,8 +46,7 @@ pub fn format_for_plugin(
   let resolved = resolved_for_plugin(config, is_oxfmt)?;
   let mut resolved = Resolved {
     options: resolved.options.clone(),
-    omits_final_newline: resolved.omits_final_newline,
-    ..Resolved::default()
+    frontend: resolved.frontend,
   };
   let _ = resolved.options.set(b"filepath", path);
   if let Some((start, end)) = range {

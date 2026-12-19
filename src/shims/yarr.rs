@@ -101,7 +101,7 @@ pub unsafe extern "C" fn Yarr__RegularExpression__deinit(this: *mut c_void) {
 }
 
 /// Bun starts JavaScriptCore's options with this before its first pattern.
-#[unsafe(no_mangle)]
+#[unsafe(export_name = "bun_yarr.__bun_yarr_initialize")]
 pub fn __bun_yarr_initialize() {}
 
 // the flags of `bun_yarr::flags`

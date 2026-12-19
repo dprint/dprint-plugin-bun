@@ -10,15 +10,16 @@ description = "JavaScript, TypeScript, JSON, CSS, GraphQL, YAML, Markdown, HTML,
 
 # The release and the commit of https://github.com/oven-sh/bun that the formatter
 # is built from. `deno task setup` checks the commit out into `vendor/bun`.
-#
-# No release has the formatter yet, so for now the commit is the one that added
-# it, which came after this release.
 [package.metadata.bun]
-version = "1.4.5"
-rev = "a7733435cf40429e3b35c36072769df2052b80f1"
+version = "1.5.0"
+rev = "9749a871ac9f4fec0bc51eea60116890314e5e37"
 
 [lib]
 crate-type = ["lib", "cdylib"]
+
+# V8 rejects WebAssembly modules larger than 1 GiB; omit dependency DWARF debug info in dev/test builds.
+[profile.dev.package."*"]
+debug = 0
 
 [profile.release]
 opt-level = 3

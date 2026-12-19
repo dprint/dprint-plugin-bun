@@ -86,6 +86,7 @@ pub unsafe fn strlen(s: *const c_char) -> usize {
 pub use core::ffi::c_short;
 
 pub const AT_FDCWD: c_int = -100;
+pub const EAGAIN: c_int = 11;
 pub const ENOMEM: c_int = 12;
 pub const ENOSYS: c_int = 38;
 
