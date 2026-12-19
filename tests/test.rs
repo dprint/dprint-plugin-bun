@@ -313,8 +313,8 @@ fn should_format_toml_for_every_flavor() {
     serde_json::json!({ "parser": "babel", "experimentalTernaries": true, "endOfLine": "auto" }),
   ] {
     let config = resolve(config).config;
-    assert!(file_extensions(&config).contains(&"toml".to_string()));
-    assert!(file_names(&config).contains(&"Pipfile".to_string()));
+    assert!(file_extensions(&config).iter().any(|i| i == "toml"));
+    assert!(file_names(&config).iter().any(|i| i == "Pipfile"));
     for file_name in ["file.toml", "Pipfile"] {
       assert_eq!(
         format_text(&PathBuf::from(file_name), "a=1\n", &config)
@@ -368,14 +368,14 @@ fn should_not_format_disabled_languages() {
   let config = config.config;
   let extensions = file_extensions(&config);
   for ext in ["md", "markdown", "ts", "tsx", "yaml", "yml", "svelte"] {
-    assert!(!extensions.contains(&ext.to_string()), "{ext}");
+    assert!(!extensions.iter().any(|i| i == ext), "{ext}");
   }
   for ext in ["mdx", "js", "jsx", "css", "json"] {
-    assert!(extensions.contains(&ext.to_string()), "{ext}");
+    assert!(extensions.iter().any(|i| i == ext), "{ext}");
   }
   let names = file_names(&config);
-  assert!(!names.contains(&".prettierrc".to_string()));
-  assert!(names.contains(&".babelrc".to_string()));
+  assert!(!names.iter().any(|i| i == ".prettierrc"));
+  assert!(names.iter().any(|i| i == ".babelrc"));
 
   for (file_name, text) in [
     ("file.svelte", "<p   >hello</p>"),
@@ -423,8 +423,8 @@ fn should_not_match_files_of_each_disabled_language() {
 fn should_not_format_toml_when_disabled() {
   for flavor in ["prettier", "oxfmt"] {
     let config = resolve(serde_json::json!({ "flavor": flavor, "toml.enabled": false })).config;
-    assert!(!file_extensions(&config).contains(&"toml".to_string()));
-    assert!(!file_names(&config).contains(&"Pipfile".to_string()));
+    assert!(!file_extensions(&config).iter().any(|i| i == "toml"));
+    assert!(!file_names(&config).iter().any(|i| i == "Pipfile"));
     assert_eq!(
       format_text(&PathBuf::from("file.toml"), "a=1\n", &config).unwrap(),
       None

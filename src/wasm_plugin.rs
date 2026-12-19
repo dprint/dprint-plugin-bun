@@ -73,7 +73,7 @@ impl SyncPluginHandler<Configuration> for BunPluginHandler {
     // Wasm module, which then imports host_has_cancelled
     let bump = Bump::new();
     let (text, encoding) = decode_file_bytes_in(&request.file_bytes, &bump)?;
-    let range = request.range.map(|range| encoding.text_range(&text, range));
+    let range = request.range.map(|range| encoding.text_range(text, range));
     // formatting the whole file removes a UTF-8 byte order mark, but formatting a range
     // only changes the range
     let removes_utf8_bom = range.is_none() && encoding == FileEncoding::Utf8Bom;

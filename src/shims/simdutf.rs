@@ -131,6 +131,54 @@ pub unsafe extern "C" fn simdutf__convert_utf8_to_utf16le_with_errors(
   }
 }
 
+/// `simdutf::utf8_length_from_utf16le`: upper bound on UTF-8 byte length of UTF-16LE input.
+///
+/// # Safety
+/// `input` has to be valid for reads of `length` `u16` code units.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simdutf__utf8_length_from_utf16le(input: *const u16, length: usize) -> usize {
+  // SAFETY: the caller guarantees the range
+  let units = unsafe { units(input, length) };
+  char::decode_utf16(units.iter().copied().map(u16::from_le))
+    .map(|c| c.map_or(3, char::len_utf8))
+    .sum()
+}
+
+/// `simdutf::convert_utf16le_to_utf8_with_errors`
+///
+/// # Safety
+/// `buf` has to be valid for reads of `len` `u16` code units, and `utf8_buffer`
+/// for writes of the UTF-8 output length.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn simdutf__convert_utf16le_to_utf8_with_errors(
+  buf: *const u16,
+  len: usize,
+  utf8_buffer: *mut u8,
+) -> SimdutfResult {
+  // SAFETY: the caller guarantees the range
+  let units = unsafe { units(buf, len) };
+  let mut written = 0;
+  let mut read = 0;
+  for decoded in char::decode_utf16(units.iter().copied().map(u16::from_le)) {
+    let Ok(ch) = decoded else {
+      return SimdutfResult {
+        status: SURROGATE,
+        count: read,
+      };
+    };
+    let mut encoded = [0u8; 4];
+    let bytes = ch.encode_utf8(&mut encoded).as_bytes();
+    // SAFETY: the caller guarantees room for the converted UTF-8 bytes
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), utf8_buffer.add(written), bytes.len()) };
+    written += bytes.len();
+    read += ch.len_utf16();
+  }
+  SimdutfResult {
+    status: SUCCESS,
+    count: written,
+  }
+}
+
 // `simdutf::error_code`
 const SUCCESS: i32 = 0;
 const HEADER_BITS: i32 = 1;
@@ -170,9 +218,42 @@ fn utf8_error_at(text: &[u8], index: usize) -> i32 {
 /// # Safety
 /// `pointer` has to be valid for reads of `len` bytes, or `len` zero.
 unsafe fn bytes<'a>(pointer: *const u8, len: usize) -> &'a [u8] {
+  // SAFETY: the caller guarantees the range
+  unsafe { units(pointer, len) }
+}
+
+/// # Safety
+/// `pointer` has to be valid for reads of `len` units, or `len` zero.
+unsafe fn units<'a, T>(pointer: *const T, len: usize) -> &'a [T] {
   if len == 0 {
     return &[];
   }
   // SAFETY: the caller guarantees the range
   unsafe { slice::from_raw_parts(pointer, len) }
+}
+
+#[cfg(test)]
+mod test {
+  use super::*;
+
+  #[test]
+  fn converts_valid_and_invalid_utf16le_to_utf8() {
+    let text = "a\u{00e9}\u{4e2d}\u{1f600}";
+    let utf16: Vec<u16> = text.encode_utf16().map(u16::to_le).collect();
+    let expected_len = unsafe { simdutf__utf8_length_from_utf16le(utf16.as_ptr(), utf16.len()) };
+    assert_eq!(expected_len, text.len());
+
+    let mut out = vec![0u8; expected_len];
+    let result = unsafe { simdutf__convert_utf16le_to_utf8_with_errors(utf16.as_ptr(), utf16.len(), out.as_mut_ptr()) };
+    assert_eq!(result.status, SUCCESS);
+    assert_eq!(result.count, text.len());
+    assert_eq!(out, text.as_bytes());
+
+    let invalid = [b'a' as u16, 0xD800u16.to_le(), b'b' as u16];
+    let mut err_out = vec![0u8; 9];
+    let err =
+      unsafe { simdutf__convert_utf16le_to_utf8_with_errors(invalid.as_ptr(), invalid.len(), err_out.as_mut_ptr()) };
+    assert_eq!(err.status, SURROGATE);
+    assert_eq!(err.count, 1);
+  }
 }

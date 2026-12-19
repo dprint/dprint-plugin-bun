@@ -28,6 +28,16 @@ pub unsafe extern "C" fn highway_last_index_of_char(haystack: *const u8, haystac
   memchr::memrchr(needle, haystack).unwrap_or(haystack_len)
 }
 
+/// The index of the last `/`, or the length.
+///
+/// # Safety
+/// `path` has to be valid for reads of `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn highway_last_index_of_slash(path: *const u8, len: usize) -> usize {
+  // SAFETY: the caller guarantees the range
+  unsafe { highway_last_index_of_char(path, len, b'/') }
+}
+
 /// The index of the first byte that is not `value`, or the length.
 ///
 /// # Safety
@@ -203,6 +213,38 @@ pub unsafe extern "C" fn highway_last_index_of_any_char(
   text.iter().rposition(|byte| chars.contains(byte)).unwrap_or(text_len)
 }
 
+/// The index of the first space, control byte, or non-ASCII byte, or the length.
+///
+/// # Safety
+/// `text` has to be valid for reads of `text_len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn highway_index_of_space_or_newline_or_non_ascii(text: *const u8, text_len: usize) -> usize {
+  // SAFETY: the caller guarantees the range
+  let text = unsafe { bytes(text, text_len) };
+  text
+    .iter()
+    .position(|&byte| byte <= b' ' || byte > 127)
+    .unwrap_or(text_len)
+}
+
+/// One bit per byte of `text`, indicating whether that byte equals `byte`.
+///
+/// # Safety
+/// `text` is readable for `text_len` bytes; `out` has room for `text_len.div_ceil(64)` words.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn highway_byte_bits(text: *const u8, text_len: usize, byte: u8, out: *mut u64) {
+  // SAFETY: the caller guarantees the range
+  let text = unsafe { bytes(text, text_len) };
+  for (word, block) in text.chunks(64).enumerate() {
+    let bits = block
+      .iter()
+      .enumerate()
+      .fold(0u64, |bits, (i, &c)| bits | (u64::from(c == byte) << i));
+    // SAFETY: `out` has room for one word per 64-byte block, counting partial ones
+    unsafe { out.add(word).write(bits) };
+  }
+}
+
 /// # Safety
 /// `pointer` has to be valid for reads of `len` bytes, or `len` zero.
 unsafe fn bytes<'a>(pointer: *const u8, len: usize) -> &'a [u8] {
@@ -338,5 +380,36 @@ mod test {
           .all(|&it| it == 0xFF)
       );
     }
+  }
+
+  #[test]
+  fn finds_last_slash_and_space_or_non_ascii() {
+    let path = b"a/b/c.ts";
+    assert_eq!(unsafe { highway_last_index_of_slash(path.as_ptr(), path.len()) }, 3);
+    assert_eq!(unsafe { highway_last_index_of_slash(b"abc".as_ptr(), 3) }, 3);
+    assert_eq!(
+      unsafe { highway_index_of_space_or_newline_or_non_ascii(b"abc def".as_ptr(), 7) },
+      3
+    );
+    assert_eq!(
+      unsafe { highway_index_of_space_or_newline_or_non_ascii("abc\u{00e9}".as_bytes().as_ptr(), 5) },
+      3
+    );
+    assert_eq!(
+      unsafe { highway_index_of_space_or_newline_or_non_ascii(b"abc\x7f".as_ptr(), 4) },
+      4
+    );
+  }
+
+  #[test]
+  fn sets_byte_bits_and_clears_padding() {
+    let mut text = [b'a'; 70];
+    text[0] = b'\n';
+    text[63] = b'\n';
+    text[64] = b'\n';
+    text[69] = b'\n';
+    let mut out = [u64::MAX; 2];
+    unsafe { highway_byte_bits(text.as_ptr(), text.len(), b'\n', out.as_mut_ptr()) };
+    assert_eq!(out, [1 | (1 << 63), 1 | (1 << 5)]);
   }
 }

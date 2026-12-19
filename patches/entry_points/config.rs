@@ -5,7 +5,8 @@
 /// `Err`: what is wrong with the configuration.
 pub(super) fn resolved_for_plugin(json: &Json, is_oxfmt: bool) -> Result<Resolved, Vec<u8>> {
   let invalid = |name: &[u8], value: &[u8]| [b"Invalid ", name, b" value: ", value, b"."].concat();
-  let all = settings(json, is_oxfmt);
+  let flavor = if is_oxfmt { Flavor::Oxfmt } else { Flavor::Prettier };
+  let all = settings(json, flavor);
   if is_oxfmt {
     check_widths(|name| all.iter().rfind(|it| it.0 == name).map(|it| &it.1[..])).map_err(|fatal| fatal.0)?;
   }
@@ -24,6 +25,7 @@ pub(super) fn resolved_for_plugin(json: &Json, is_oxfmt: bool) -> Result<Resolve
   let mut package_json =
     (!is_oxfmt && plugins.as_ref().is_some_and(|it| it.sorts_package_json)).then(PackageJsonPlugin::default);
   let mut sets_package_json_sorting = false;
+  let mut omits_final_newline = false;
   let mut resolved = Resolved::default();
   let mut sort = SortSettings::default();
   resolved.options.format_javascript = Some(super::format_block);
@@ -45,7 +47,7 @@ pub(super) fn resolved_for_plugin(json: &Json, is_oxfmt: bool) -> Result<Resolve
         sort.set(b"sortImports", value);
       }
       name if sort.set(name, value) => {}
-      b"insertFinalNewline" if is_oxfmt => resolved.omits_final_newline = value == b"false",
+      b"insertFinalNewline" if is_oxfmt => omits_final_newline = value == b"false",
       b"sortPackageJson" | b"sortPackageJson.sortScripts" if is_oxfmt => {
         sets_package_json_sorting = true;
         let _ = resolved.options.set(name, value);
@@ -90,7 +92,7 @@ pub(super) fn resolved_for_plugin(json: &Json, is_oxfmt: bool) -> Result<Resolve
         resolved
           .options
           .set(name, value)
-          .map_err(|_| match not_an_integer(name, value, false) {
+          .map_err(|_| match not_an_integer(name, value, Origin::ConfigFile) {
             Some(refusal) if !is_oxfmt => refusal,
             _ => invalid(name, value),
           })?;
@@ -99,6 +101,10 @@ pub(super) fn resolved_for_plugin(json: &Json, is_oxfmt: bool) -> Result<Resolve
       name => return Err([b"Unknown option: ", name, b"."].concat()),
     }
   }
+  resolved.frontend = Frontend::Tool {
+    omits_final_newline,
+    has_unsupported_option: false,
+  };
   // Prettier does not know the options of a plugin that is not named.
   if let Some((name, _)) = sort.options_of_unlisted_plugins().next() {
     return Err(

@@ -1,0 +1,9 @@
+[package]
+name = "bun_malloc"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Stands in for Bun's bun_malloc, which is a 64-bit allocator."
+
+[lib]
+path = "src/lib.rs"

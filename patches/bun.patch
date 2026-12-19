@@ -1,21 +1,8 @@
-diff --git a/src/bun_alloc/basic.rs b/src/bun_alloc/basic.rs
-index 4ec2f3a..fe198da 100644
---- a/src/bun_alloc/basic.rs
-+++ b/src/bun_alloc/basic.rs
-@@ -43,7 +43,7 @@ static C_ALLOCATOR_VTABLE: &AllocatorVTable = &AllocatorVTable {
- mod memory_allocator_tags {
-     use core::ffi::c_void;
- 
--    const DEFAULT_ALLOCATOR_TAG: usize = 0xBEEFA110C; // "BEEFA110C"  beef a110c i guess
-+    const DEFAULT_ALLOCATOR_TAG: usize = 0xBEEFA110C_u64 as usize; // "BEEFA110C"  beef a110c i guess
-     pub(crate) const DEFAULT_ALLOCATOR_TAG_PTR: *mut c_void = DEFAULT_ALLOCATOR_TAG as *mut c_void;
- }
- 
 diff --git a/src/bun_alloc/lib.rs b/src/bun_alloc/lib.rs
-index 0cae996..1f4049c 100644
+index ce5768b9..976360d7 100644
 --- a/src/bun_alloc/lib.rs
 +++ b/src/bun_alloc/lib.rs
-@@ -652,6 +652,10 @@ pub fn page_size() -> usize {
+@@ -577,6 +577,10 @@ pub fn page_size() -> usize {
              GetSystemInfo(&mut info);
              info.dw_page_size as usize
          }
@@ -27,10 +14,10 @@ index 0cae996..1f4049c 100644
  }
  
 diff --git a/src/bun_core/Global.rs b/src/bun_core/Global.rs
-index 7954b6b..18c5b06 100644
+index d4da7b5f..738edde6 100644
 --- a/src/bun_core/Global.rs
 +++ b/src/bun_core/Global.rs
-@@ -719,13 +719,18 @@ pub fn exit(code: u32) -> ! {
+@@ -700,13 +700,18 @@ pub fn exit(code: u32) -> ! {
          // `ExitProcess` is `safe fn` (no preconditions; never returns).
          crate::windows_sys::kernel32::ExitProcess(code)
      }
@@ -50,16 +37,16 @@ index 7954b6b..18c5b06 100644
  }
  
  pub fn raise_ignoring_panic_handler(sig: crate::SignalCode) -> ! {
-@@ -789,7 +794,7 @@ pub fn raise_ignoring_panic_handler_raw(sig: c_int) -> ! {
+@@ -762,7 +767,7 @@ pub fn raise_ignoring_panic_handler_raw(sig: c_int) -> ! {
  
  /// Kills the process with `sig`'s default action. Exits with 128 + `sig` if the kernel discards
  /// the signal (PID 1 in a pid namespace). Async-signal-safe.
 -#[cfg(not(windows))]
 +#[cfg(unix)]
  pub fn raise_default_action(sig: c_int) -> ! {
-     // SAFETY: zeroed sigset + SIG_DFL handler is a valid Sigaction.
-     unsafe {
-@@ -814,6 +819,11 @@ pub fn raise_default_action(sig: c_int) -> ! {
+     crate::unfinished_file::remove_unfinished_files();
+ 
+@@ -775,6 +780,11 @@ pub fn raise_default_action(sig: c_int) -> ! {
      _exit(128 + sig)
  }
  
@@ -68,14 +55,27 @@ index 7954b6b..18c5b06 100644
 +    std::process::abort()
 +}
 +
- /// Exposes `raise_default_action` to C++ (`onExitSignal` in c-bindings.cpp).
+ /// `raise_default_action` as a signal handler, and for C++ (`onExitSignal` in c-bindings.cpp).
  #[cfg(not(windows))]
  #[unsafe(no_mangle)]
+diff --git a/src/bun_core/env_var.rs b/src/bun_core/env_var.rs
+index 0765a6d6..19366f71 100644
+--- a/src/bun_core/env_var.rs
++++ b/src/bun_core/env_var.rs
+@@ -777,7 +777,7 @@ macro_rules! platform_specific_new {
+ 
+             /// Retrieve the key of the environment variable for the current platform, if any.
+             pub(crate) fn platform_key() -> Option<&'static ZStr> {
+-                #[cfg(unix)]
++                #[cfg(any(unix, target_family = "wasm"))]
+                 { return $crate::env_var::__key_opt!($posix); }
+                 #[cfg(windows)]
+                 { return $crate::env_var::__key_opt!($windows); }
 diff --git a/src/bun_core/output.rs b/src/bun_core/output.rs
-index 27f6012..1591c43 100644
+index 97a9c237..c7a208ef 100644
 --- a/src/bun_core/output.rs
 +++ b/src/bun_core/output.rs
-@@ -247,10 +247,7 @@ fn stdio_tty_flag(idx: usize) -> bool {
+@@ -131,10 +131,7 @@ fn stdio_tty_flag(idx: usize) -> bool {
  // ──────────────────────────────────────────────────────────────────────────
  
  /// `Source.StreamType` — `File` on native, a fixed-buffer stream on WASM.
@@ -85,80 +85,12 @@ index 27f6012..1591c43 100644
 -pub type StreamType = io::FixedBufferStream; // wasm32 is not built yet; FixedBufferStream is unported.
  
  pub struct Source {
-     pub(crate) stdout_buffer: [u8; 4096],
-@@ -274,14 +271,7 @@ impl Source {
-     // `File::ZEROED` is `Fd::INVALID`, so a pre-init read fails loudly
-     // instead of aliasing fd 0; `FixedBufferStream` has no `ZEROED` const,
-     // so the wasm32 arm spells out the empty stream field-wise.
--    #[cfg(not(target_arch = "wasm32"))]
-     const ZEROED_STREAM: StreamType = StreamType::ZEROED;
--    #[cfg(target_arch = "wasm32")]
--    const ZEROED_STREAM: StreamType = StreamType {
--        buf: core::ptr::null_mut(),
--        len: 0,
--        pos: 0,
--    };
- 
-     pub(crate) const ZEROED: Self = Self {
-         stdout_buffer: [0u8; 4096],
-diff --git a/src/bun_core/string/SmolStr.rs b/src/bun_core/string/SmolStr.rs
-index de70974..4d86dc8 100644
---- a/src/bun_core/string/SmolStr.rs
-+++ b/src/bun_core/string/SmolStr.rs
-@@ -18,8 +18,8 @@ const _: () = assert!(mem::size_of::<usize>() == 8);
- #[repr(transparent)]
- pub struct SmolStr(u128);
- 
--const TAG: usize = 0x8000_0000_0000_0000; // bit 63 of the ptr word == bit 127 of the u128
--const NEGATED_TAG: usize = !TAG;
-+const TAG: u64 = 0x8000_0000_0000_0000; // bit 63 of the ptr word == bit 127 of the u128
-+const NEGATED_TAG: u64 = !TAG;
- 
- impl SmolStr {
-     // ---- raw field accessors (packed-struct shims) ------------------------
-@@ -41,11 +41,11 @@ impl SmolStr {
-         self.0 = (self.0 & !(0xFFFF_FFFFu128 << 32)) | ((v as u128) << 32);
-     }
-     #[inline]
--    fn raw_ptr_bits(&self) -> usize {
--        (self.0 >> 64) as usize
-+    fn raw_ptr_bits(&self) -> u64 {
-+        (self.0 >> 64) as u64
-     }
-     #[inline]
--    fn set_raw_ptr_bits(&mut self, v: usize) {
-+    fn set_raw_ptr_bits(&mut self, v: u64) {
-         self.0 = (self.0 & 0xFFFF_FFFF_FFFF_FFFFu128) | ((v as u128) << 64);
-     }
- 
-@@ -63,11 +63,11 @@ impl SmolStr {
-     }
- 
-     pub fn ptr(&mut self) -> *mut u8 {
--        (self.raw_ptr_bits() & NEGATED_TAG) as *mut u8
-+        (self.raw_ptr_bits() & NEGATED_TAG) as usize as *mut u8
-     }
- 
-     pub(crate) fn ptr_const(&self) -> *const u8 {
--        (self.raw_ptr_bits() & NEGATED_TAG) as *const u8
-+        (self.raw_ptr_bits() & NEGATED_TAG) as usize as *const u8
-     }
- 
-     pub(crate) fn mark_inlined(&mut self) {
-@@ -100,7 +100,7 @@ impl SmolStr {
-         let mut smol_str = SmolStr(0);
-         smol_str.set_raw_len(len);
-         smol_str.set_raw_cap(cap);
--        smol_str.set_raw_ptr_bits(p as usize);
-+        smol_str.set_raw_ptr_bits(p as usize as u64);
-         smol_str.mark_heap();
-         smol_str
-     }
+     buffered_stream: io::WriterStorage<4096>,
 diff --git a/src/bun_core/string/mod.rs b/src/bun_core/string/mod.rs
-index 522a11a..f06fa32 100644
+index 6edf9d78..099a6f66 100644
 --- a/src/bun_core/string/mod.rs
 +++ b/src/bun_core/string/mod.rs
-@@ -1166,9 +1166,13 @@ impl core::fmt::Display for EncodedSlice<'_> {
+@@ -1207,9 +1207,13 @@ impl core::fmt::Display for EncodedSlice<'_> {
  // `EncodedSlice` pointer-tag scheme. Flag bits live in the pointer's high
  // byte; untagging truncates to 53 bits. Never set bit 62: C++ would take
  // ownership of the buffer and free it (`Zig::isTaggedExternalPtr`).
@@ -174,11 +106,39 @@ index 522a11a..f06fa32 100644
  
  /// `{tagged ptr, len}` with encoding bits (Latin-1 / UTF-8 / UTF-16) in the
  /// pointer's high byte; borrows `'a`. Also the [`String`] union arm.
+diff --git a/src/bun_core/unfinished_file.rs b/src/bun_core/unfinished_file.rs
+index 0d61e71f..9f9ab900 100644
+--- a/src/bun_core/unfinished_file.rs
++++ b/src/bun_core/unfinished_file.rs
+@@ -111,3 +111,11 @@ impl OwnedPath {
+         DeleteFileW(WStr::from_slice_with_nul(&self.0).into());
+     }
+ }
++
++#[cfg(target_family = "wasm")]
++struct OwnedPath;
++
++#[cfg(target_family = "wasm")]
++impl OwnedPath {
++    fn remove(&self) {}
++}
 diff --git a/src/bun_core/util.rs b/src/bun_core/util.rs
-index 2ceeb18..335fb2e 100644
+index a29ca2ad..0a301f2f 100644
 --- a/src/bun_core/util.rs
 +++ b/src/bun_core/util.rs
-@@ -2787,6 +2787,11 @@ pub fn self_exe_path() -> crate::CrateResult<&'static ZStr> {
+@@ -2263,6 +2263,11 @@ pub fn os_entropy(bytes: &mut [u8]) -> bool {
+             unsafe { RtlGenRandom(chunk.as_mut_ptr(), chunk.len() as u32) != 0 }
+         })
+     }
++    #[cfg(target_family = "wasm")]
++    {
++        let _ = bytes;
++        false
++    }
+ }
+ 
+ // ── self_exe_path ─────────────────────────────────────────────────────────
+@@ -2309,6 +2314,11 @@ pub fn self_exe_path() -> crate::CrateResult<&'static ZStr> {
              }
              Ok(ZBox::from_vec_with_nul(s.into_bytes()))
          }
@@ -190,15 +150,15 @@ index 2ceeb18..335fb2e 100644
      });
      match r {
          Ok(z) => Ok(z.as_zstr()),
-@@ -4437,7 +4442,6 @@ pub fn reload_process(clear_terminal: bool, may_return: bool) {
+@@ -3895,7 +3905,6 @@ pub fn reload_process(clear_terminal: bool, on_failure: OnReloadFailure) {
          // Bun only targets POSIX + Windows; any other target
          // is a build-time error, not a runtime panic.
-         let _ = (clear_terminal, may_return);
+         let _ = (clear_terminal, on_failure);
 -        compile_error!("unsupported platform for reload_process");
      }
  }
  
-@@ -5026,6 +5030,11 @@ impl Timespec {
+@@ -4513,6 +4522,11 @@ impl Timespec {
              clock_gettime_monotonic(&mut sec, &mut nsec);
              Timespec { sec, nsec }
          }
@@ -209,12 +169,12 @@ index 2ceeb18..335fb2e 100644
 +        }
      }
  
-     #[inline]
+     /// The monotonic clock as of the kernel's last timer tick on Linux, so 1 to 10 ms behind [`Timespec::now`] at a fifth of the cost.
 diff --git a/src/errno/lib.rs b/src/errno/lib.rs
-index e0fb969..e22f4ce 100644
+index d0929193..a9e1e113 100644
 --- a/src/errno/lib.rs
 +++ b/src/errno/lib.rs
-@@ -186,9 +186,9 @@ pub use freebsd_errno::*;
+@@ -191,9 +191,9 @@ pub use freebsd_errno::*;
  // Android shares the Linux kernel errno space (bionic copies <asm/errno.h>),
  // so it uses the same per-errno enum. Rust splits `target_os` into
  // `linux`/`android`, so list both.
@@ -226,7 +186,7 @@ index e0fb969..e22f4ce 100644
  pub use linux_errno::*;
  #[cfg(windows)]
  pub mod windows_errno;
-@@ -207,7 +207,7 @@ pub use windows_errno::{posix, *};
+@@ -212,7 +212,7 @@ pub use windows_errno::{posix, *};
  #[allow(non_camel_case_types)]
  pub mod posix {
      /// glibc/musl/bionic `mode_t` == `unsigned int`.
@@ -235,11 +195,107 @@ index e0fb969..e22f4ce 100644
      pub type mode_t = u32;
      /// Darwin/FreeBSD `mode_t` == `__uint16_t` in `<sys/types.h>`.
      #[cfg(any(target_os = "macos", target_os = "freebsd"))]
+diff --git a/src/highway/brotli.rs b/src/highway/brotli.rs
+index 6256d591..f6124d67 100644
+--- a/src/highway/brotli.rs
++++ b/src/highway/brotli.rs
+@@ -369,7 +369,7 @@ pub fn find_matches(
+         (3..=128).contains(&rung.length)
+             && rung.level <= 4
+             && (1..32).contains(&rung.size_bits)
+-            && rung.start as usize + (1 << rung.size_bits) <= tables.len().min(1 << 32)
++            && (rung.start as u64) + (1u64 << rung.size_bits) <= (tables.len() as u64).min(1u64 << 32)
+     }));
+     // SAFETY: the kernel limits its indices into `ring` and `starts`. The others are within what is asserted above.
+     unsafe {
+diff --git a/src/highway/brotli_decoder.rs b/src/highway/brotli_decoder.rs
+index 2c925056..a8f96b4b 100644
+--- a/src/highway/brotli_decoder.rs
++++ b/src/highway/brotli_decoder.rs
+@@ -19,7 +19,7 @@ const MIN_ROOM: usize = 6;
+ pub fn extend_unzeroed(bytes: &mut Vec<u8>, len: usize) {
+     let len = len.clamp(bytes.len(), bytes.capacity());
+     cfg_select! {
+-        miri => bytes.resize(len, 0),
++        any(miri, target_family = "wasm") => bytes.resize(len, 0),
+         // SAFETY: within the capacity, which the assembly stands for writing to.
+         _ => unsafe {
+             core::arch::asm!("/* {} */", in(reg) bytes.as_mut_ptr(), options(nostack, preserves_flags));
+@@ -1279,7 +1279,7 @@ unsafe fn enter(machine: &mut Machine<'_>) -> u32 {
+     exit
+ }
+ 
+-#[cfg(miri)]
++#[cfg(any(miri, target_family = "wasm"))]
+ unsafe fn enter(_: &mut Machine<'_>) -> u32 {
+     1
+ }
+diff --git a/src/highway/unzstd/literals.rs b/src/highway/unzstd/literals.rs
+index 9006be9f..7e7a32f5 100644
+--- a/src/highway/unzstd/literals.rs
++++ b/src/highway/unzstd/literals.rs
+@@ -260,7 +260,7 @@ impl HuffmanTable {
+     #[inline(always)]
+     unsafe fn compact(&self, pairs: &[u8; 16], to: *mut u8) -> usize {
+         cfg_select! {
+-            miri => {
++            any(miri, target_family = "wasm") => {
+                 pairs.as_chunks().0.iter().fold(0, |len, &[first, second]| {
+                     // SAFETY: as the caller promises.
+                     unsafe { to.add(len).cast::<[u8; 2]>().write([first, second]) };
+diff --git a/src/highway/unzstd/sequences/mod.rs b/src/highway/unzstd/sequences/mod.rs
+index ed2f97dd..88d798fc 100644
+--- a/src/highway/unzstd/sequences/mod.rs
++++ b/src/highway/unzstd/sequences/mod.rs
+@@ -325,7 +325,7 @@ impl Group {
+     }
+ 
+     /// The second stage, for a group that starts at `position`. The compiler vectorizes every other loop.
+-    #[cfg(any(target_arch = "x86_64", miri))]
++    #[cfg(any(target_arch = "x86_64", miri, target_family = "wasm"))]
+     #[inline(always)]
+     fn prepare(&mut self, repeats: &mut [u32; GROUP], position: usize, span: i32) {
+         let [mut uppers, mut bits, mut literal_lens, mut match_lens] = [[0; GROUP]; _];
+@@ -761,14 +761,14 @@ impl<'a> Sequences<'a> {
+             self.groups.iter_mut().for_each(Group::distrust_sources);
+         }
+         cfg_select! {
+-            miri => self.run_portably(&buffers),
++            any(miri, target_family = "wasm") => self.run_portably(&buffers),
+             _ => kernel::run(self, &buffers),
+         };
+         // SAFETY: the sequences have written all up to there, from what is initialized.
+         unsafe { tape.extend_to(self.positions().1) };
+     }
+ 
+-    #[cfg(any(target_arch = "x86_64", miri))]
++    #[cfg(any(target_arch = "x86_64", miri, target_family = "wasm"))]
+     #[inline(always)]
+     fn run_portably(&mut self, buffers: &Buffers<'_>) {
+         self.run_with(
+@@ -925,7 +925,7 @@ impl<'a> Sequences<'a> {
+         self.is_prepared = true;
+     }
+ 
+-    #[cfg(any(target_arch = "x86_64", miri))]
++    #[cfg(any(target_arch = "x86_64", miri, target_family = "wasm"))]
+     #[inline(always)]
+     fn prepare(&mut self) {
+         let (position, span) = (self.waiting_position(), self.span());
+@@ -963,7 +963,7 @@ impl<'a> Sequences<'a> {
+     }
+ 
+     /// All stages at once.
+-    #[cfg(any(target_arch = "x86_64", miri))]
++    #[cfg(any(target_arch = "x86_64", miri, target_family = "wasm"))]
+     #[inline(always)]
+     fn overlap(&mut self, buffers: &Buffers<'_>, finder: &mut Finder) {
+         let (first_rows, is_wide, is_far) =
 diff --git a/src/sema/check/call.rs b/src/sema/check/call.rs
-index 493d7d1..bac33fa 100644
+index 96d5644c..f45dd525 100644
 --- a/src/sema/check/call.rs
 +++ b/src/sema/check/call.rs
-@@ -3048,7 +3048,7 @@ impl<'p, 's> Checker<'p, 's> {
+@@ -3853,7 +3853,7 @@ impl<'p, 's> Checker<'p, 's> {
          &self,
          inferred: &[TypeId],
          own: &[TypeId],
@@ -249,10 +305,10 @@ index 493d7d1..bac33fa 100644
          let mut names: Vec<Atom> = inferred
              .iter()
 diff --git a/src/sema/check/expr.rs b/src/sema/check/expr.rs
-index 03c614a..8baf6e8 100644
+index eaf5a0cf..235c2914 100644
 --- a/src/sema/check/expr.rs
 +++ b/src/sema/check/expr.rs
-@@ -210,7 +210,7 @@ impl<'p, 's> Checker<'p, 's> {
+@@ -295,7 +295,7 @@ impl<'p, 's> Checker<'p, 's> {
                  && let Some(unique) = c.unique_type_params(
                      &n.inferred_type_params,
                      &type_params,
@@ -261,11 +317,28 @@ index 03c614a..8baf6e8 100644
                  )
              {
                  let instantiated = if unique[..] == type_params[..] {
+diff --git a/src/sort/by_number.rs b/src/sort/by_number.rs
+index 5f61a3a7..b4251bf8 100644
+--- a/src/sort/by_number.rs
++++ b/src/sort/by_number.rs
+@@ -138,8 +138,12 @@ unsigned_is_number_key! {
+     u128 { fn sort_list(list: &mut [u128]) { sort_u128_list(list); } }
+     usize {
+         fn sort_list(list: &mut [usize]) {
++            #[cfg(target_pointer_width = "64")]
+             // SAFETY: both are 64 bits.
+             sort_u64_list(unsafe { as_list_of::<u64, usize>(list) });
++            #[cfg(target_pointer_width = "32")]
++            // SAFETY: both are 32 bits.
++            sort_u32_list(unsafe { as_list_of::<u32, usize>(list) });
+         }
+     }
+ }
 diff --git a/src/threading/Futex.rs b/src/threading/Futex.rs
-index a62d55c..af5c5b7 100644
+index 2dbd58ea..5533430a 100644
 --- a/src/threading/Futex.rs
 +++ b/src/threading/Futex.rs
-@@ -469,9 +469,14 @@ mod wasm_impl {
+@@ -376,9 +376,14 @@ mod wasm_impl {
          expect: u32,
          timeout: Option<u64>,
      ) -> Result<(), TimeoutError> {
@@ -282,7 +355,7 @@ index a62d55c..af5c5b7 100644
          let to: i64 = match timeout {
              Some(to) => i64::try_from(to).expect("int cast"),
              None => -1,
-@@ -486,12 +491,16 @@ mod wasm_impl {
+@@ -393,12 +398,16 @@ mod wasm_impl {
              2 => Err(TimeoutError::Timeout),
              _ => panic!("Unexpected memory.atomic.wait32() return code"),
          }
@@ -301,19 +374,114 @@ index a62d55c..af5c5b7 100644
          debug_assert!(max_waiters != 0);
          // SAFETY: memory.atomic.notify only keys on the aligned address, and linear memory is
          // never unmapped (see `super::wake_raw`); AtomicU32 has the layout of i32.
-@@ -499,6 +508,7 @@ mod wasm_impl {
+@@ -406,5 +415,6 @@ mod wasm_impl {
              core::arch::wasm32::memory_atomic_notify(ptr.cast::<i32>().cast_mut(), max_waiters)
          };
          let _ = woken_count; // can be 0 when linker flag 'shared-memory' is not enabled
 +        }
      }
  }
+diff --git a/src/trim/removable_features/entry_point.rs b/src/trim/removable_features/entry_point.rs
+index 5b8f0dd3..0ee37eec 100644
+--- a/src/trim/removable_features/entry_point.rs
++++ b/src/trim/removable_features/entry_point.rs
+@@ -27,7 +27,7 @@ macro_rules! removable_entry_point_section {
+     };
+ }
  
+-#[cfg(not(miri))]
++#[cfg(not(any(miri, target_family = "wasm")))]
+ #[doc(hidden)]
+ #[macro_export]
+ macro_rules! record_removable_entry_point {
+@@ -58,7 +58,7 @@ macro_rules! record_removable_entry_point {
+     };
+ }
+ 
+-#[cfg(miri)]
++#[cfg(any(miri, target_family = "wasm"))]
+ #[doc(hidden)]
+ #[macro_export]
+ macro_rules! record_removable_entry_point {
+@@ -205,7 +205,7 @@ pub fn removable_body_entry_point<R, B: FnOnce() -> R>(body: B) -> R {
+     // The optimizer removes a call of a function that has no effect, also of one that it may not inline, and the link
+     // expects a call behind every guard.
+     // SAFETY: it emits no instruction.
+-    #[cfg(not(miri))]
++    #[cfg(not(any(miri, target_family = "wasm")))]
+     unsafe {
+         ::core::arch::asm!("", options(nomem, nostack, preserves_flags))
+     };
+diff --git a/src/trim/removable_features/state.rs b/src/trim/removable_features/state.rs
+index f4616930..1254585f 100644
+--- a/src/trim/removable_features/state.rs
++++ b/src/trim/removable_features/state.rs
+@@ -40,7 +40,7 @@ const _: () = assert!(
+         && align_of::<RemovedRange>() == 8
+ );
+ 
+-#[cfg(all(not(miri), target_vendor = "apple"))]
++#[cfg(all(not(any(miri, target_family = "wasm")), target_vendor = "apple"))]
+ core::arch::global_asm!(
+     ".section __TEXT,__bun_features",
+     ".globl _Bun__removableFeatureState",
+@@ -51,7 +51,7 @@ core::arch::global_asm!(
+     ".text",
+ );
+ 
+-#[cfg(all(not(miri), windows))]
++#[cfg(all(not(any(miri, target_family = "wasm")), windows))]
+ core::arch::global_asm!(
+     ".section .bunfeat,\"dr\"",
+     ".globl Bun__removableFeatureState",
+@@ -62,7 +62,7 @@ core::arch::global_asm!(
+     ".text",
+ );
+ 
+-#[cfg(not(any(miri, target_vendor = "apple", windows)))]
++#[cfg(not(any(miri, target_family = "wasm", target_vendor = "apple", windows)))]
+ core::arch::global_asm!(
+     ".section .bun_features,\"a\",@progbits",
+     ".globl Bun__removableFeatureState",
+@@ -75,13 +75,13 @@ core::arch::global_asm!(
+     ".text",
+ );
+ 
+-#[cfg(not(miri))]
++#[cfg(not(any(miri, target_family = "wasm")))]
+ unsafe extern "C" {
+     #[link_name = "Bun__removableFeatureState"]
+     static STATE: RemovableFeatureState;
+ }
+ 
+-#[cfg(not(miri))]
++#[cfg(not(any(miri, target_family = "wasm")))]
+ #[inline(always)]
+ fn state() -> &'static RemovableFeatureState {
+     // SAFETY: the symbol is defined in this file, has this layout, and nothing writes it after
+@@ -89,7 +89,7 @@ fn state() -> &'static RemovableFeatureState {
+     unsafe { &STATE }
+ }
+ 
+-#[cfg(miri)]
++#[cfg(any(miri, target_family = "wasm"))]
+ #[allow(non_upper_case_globals)]
+ #[unsafe(no_mangle)]
+ static Bun__removableFeatureState: RemovableFeatureState = RemovableFeatureState {
+@@ -100,7 +100,7 @@ static Bun__removableFeatureState: RemovableFeatureState = RemovableFeatureState
+     removal: [0; Feature::INDEX_LIMIT],
+ };
+ 
+-#[cfg(miri)]
++#[cfg(any(miri, target_family = "wasm"))]
+ #[inline(always)]
+ fn state() -> &'static RemovableFeatureState {
+     &Bun__removableFeatureState
 diff --git a/src/windows_sys/externs.rs b/src/windows_sys/externs.rs
-index 16f9ee3..a2d8163 100644
+index 6cb5f99e..5f9d2703 100644
 --- a/src/windows_sys/externs.rs
 +++ b/src/windows_sys/externs.rs
-@@ -1699,6 +1699,8 @@ pub fn teb() -> *mut TEB {
+@@ -1894,6 +1894,8 @@ pub fn teb() -> *mut TEB {
          core::arch::asm!("mov {}, x18", out(reg) p, options(nostack, pure, readonly));
          p
      }
@@ -322,7 +490,7 @@ index 16f9ee3..a2d8163 100644
  }
  
  /// Reads the PEB pointer — `gs:[0x60]` (x64) / `TEB+0x60` (ARM64).
-@@ -1727,6 +1729,8 @@ pub fn peb() -> *const PEB {
+@@ -1922,6 +1924,8 @@ pub fn peb() -> *const PEB {
              .cast::<core::ffi::c_void>()
              .cast::<*const PEB>()
      }
@@ -331,3 +499,18 @@ index 16f9ee3..a2d8163 100644
  }
  
  // ── Console ctrl-handler dwCtrlType values (`wincon.h`) ───────────────────
+diff --git a/src/zstd/encoder/lib.rs b/src/zstd/encoder/lib.rs
+index 4c0d3d73..24884d2e 100644
+--- a/src/zstd/encoder/lib.rs
++++ b/src/zstd/encoder/lib.rs
+@@ -55,7 +55,10 @@ fn worst_case_len(len: usize) -> usize {
+ 
+ /// The room that [`compress`] can need for `len` bytes. `None` if that is too many.
+ pub fn compress_bound(len: usize) -> Option<usize> {
++    #[cfg(target_pointer_width = "64")]
+     const TOO_MANY: usize = 0xFF00_FF00_FF00_FF00;
++    #[cfg(not(target_pointer_width = "64"))]
++    const TOO_MANY: usize = 0xFF00_FF00;
+     (len < TOO_MANY).then(|| worst_case_len(len))
+ }
+ 

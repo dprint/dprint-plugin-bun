@@ -15,7 +15,7 @@ pub extern "C" fn Bun__StackCheck__getMaxStack() -> *mut c_void {
 pub extern "C" fn Bun__StackCheck__initialize() {}
 
 /// Bun's crash handler reports that the memory ran out, and then aborts.
-#[unsafe(no_mangle)]
+#[unsafe(export_name = "bun_alloc.__bun_crash_handler_out_of_memory")]
 pub fn __bun_crash_handler_out_of_memory() -> ! {
   panic!("bun: out of memory")
 }
